@@ -37,7 +37,8 @@ SubsetInterval SubsetIntervalMergerCursor::next(){
             // 新区间终点未出现, 继续看下一个端点.
             return next();
         }
-        // refcount 不为空, endpoint 是新区间的终点, 是下一个区间的起点.
+        // refcount 不为空, endpoint 可能是新区间的终点, 是下一个区间的起点;
+        // 具体情况看 refcount_ 刷新情况.
         else{ // !refcount_.empty()
             assert(current_end_ == 0); // 确定未出现新区间终点
             auto insert_record = refresh_refcount(endpoint.target_state_set, true);
