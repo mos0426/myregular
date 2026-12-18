@@ -96,10 +96,11 @@ SubsetInterval SubsetIntervalMergerCursor::next(){
             // 先前已经处理完所有端点类型为终点的重合端点, 所以后续出现的所有重合端点的类型都是起点.
             while (
                 merger_.more() &&
-                merger_.get_next().first.codepoint == endpoint.codepoint
+                merger_.get_next().first.codepoint == endpoint.codepoint &&
+                merger_.get_next().first.is_start == false
             ){
                 auto [e, __] = merger_.next();
-                insert_refcount(refresh_refcount(e.target_state_set, true));
+                insert_refcount(refresh_refcount(e.target_state_set, false));
             }
             if (merger_buffer(new_interval)){
                 return next();
