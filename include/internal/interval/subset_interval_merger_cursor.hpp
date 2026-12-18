@@ -42,8 +42,6 @@ private:
     uint32_t current_start_;
     // 记录已经出现的可能的区间终点, 如果未出现可能的的区间终点, current_end_ = 0
     uint32_t current_end_;
-    // 目前接收的端点的码点位置;
-    uint32_t current_;
 
     SubsetInterval push_subset_interval() const;
 
