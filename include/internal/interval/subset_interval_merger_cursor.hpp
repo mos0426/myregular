@@ -2,6 +2,7 @@
 
 #include <utility>
 #include <vector>
+#include <tuple>
 
 #include "interval.hpp"
 #include "cursor_merger.hpp"
@@ -13,11 +14,13 @@ class SubsetIntervalMergerCursor{
 public:
     SubsetIntervalMergerCursor() = delete;
     SubsetIntervalMergerCursor(SubsetIntervalCursorMerger &merger):
-    merger_(merger), refcount_({}), current_end_(0), has_more_(true) 
+    merger_(merger), refcount_({}), current_end_(0)
     {
         assert(merger.more());
-        buffer_ = SubsetInterval{0, 0, {}};
-        next(); // 把 buffer_ 内填入第一个区间.
+        auto [codepoint, record] = next_endpoint();
+        refcount_ =std::move(record);
+        current_start_ = codepoint;
+        assert(check() && "初始 refcount_ 不能出现负计数");
     };
 
     // 由 merger_ 获取正序的端点流，处理端点流并更新 refcount_, 根据 refcount_ 的更新情况判断是否出现新区间
@@ -28,7 +31,7 @@ public:
     // 上来说, 此时不会存在状态在 refcount_ 上未有计数;
     SubsetInterval next();
 
-    inline bool more() const {return has_more_;};
+    inline bool more() const {return merger_.more();};
 
 private:
     SubsetIntervalCursorMerger &merger_;
@@ -41,25 +44,23 @@ private:
     uint32_t current_end_;
     // 目前接收的端点的码点位置;
     uint32_t current_;
-    // 生成的区间的缓存, next() 生成新区间时，对照缓存, 判断区间是否可合并(首尾相接, 目标状态集相等),
-    // 可合并时会先合并, 然后继续找新区间，直到新区间不能和 buffer_ 合并;
-    SubsetInterval buffer_;
-    bool has_more_;
 
     SubsetInterval push_subset_interval() const;
-    
-    // 若 buffer_ 和 other 首尾相接并且目标状态集相等，合并 buffer_ 和 other 并把合并结果更新 buffer_, 返回 true;
-    // 否则, 返回 false;
-    bool merger_buffer(SubsetInterval &other);
 
-    // 更新 refcount_, 若 is_start 为 true, 计数 +1 , 若 is_start 为 false , 计数 -1 ;
+    // 根据 next_endpoint() 返回的 record 更新 refcount_;
     // 返回需要插入计数的记录;
     // 返回结果记录需要插入元素和需要插入 refcount_ 位置的索引;
-    // pair 的第一个元素为 需要插入的元素, 第二个元素为需要插入 refcount_ 位置的索引;
+    // tuple 的第一个元素为 需要插入的元素, 第二个元素为需要插入 refcount_ 位置的索引, 第三个元素
+    // 为需要插入的计数值;
     // 需要插入的元素需要插入的位置在记录的 refcount_ 的插入位置的后面;
-    std::vector<std::pair<size_t, size_t>> refresh_refcount(const std::vector<size_t> &state_set, constexpr bool is_start);
+    std::vector<std::tuple<size_t, size_t, int>> refresh_refcount(const std::vector<std::pair<size_t, int>>& record);
     
-    void insert_refcount(const std::vector<std::pair<size_t, size_t>> &insert_record);
+    // 推进 merger_ 一个端点并返回端点的码点值和状态计算记录;
+    // 可以处理 merger_ 推出的多个重合端点情况, 把多个重合的端点的计数合并;
+    // 状态计数结果按照 state 数值大小正序排序.
+    std::pair<uint32_t, std::vector<std::pair<size_t, int>>> next_endpoint();
+
+    void insert_refcount(const std::vector<std::tuple<size_t, size_t, int>> &insert_record);
 
     // 清除 refcount_ 内计数为 0 的元素.
     void clear_zero_refcount();
@@ -71,4 +72,10 @@ private:
         }
         return false;
     }
+
+    // 检查 refcount_ 的正确性 (不能出现负数的计数)
+    inline bool check() const {
+        for (auto& c : refcount_) if (c.second < 0) return false;
+        return true;
+    };
 };

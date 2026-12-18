@@ -1,6 +1,8 @@
 #include <vector>
 #include <cassert>
 #include <utility>
+#include <algorithm>
+#include <tuple>
 
 #include "subset_interval_merger_cursor.hpp"
 #include "cursor_merger.hpp"
@@ -10,112 +12,85 @@
 SubsetInterval SubsetIntervalMergerCursor::next(){
     assert(more());
 
-    if (!merger_.more()){
-        has_more_ = false;
-        return buffer_;
+    auto [codepoint, record] = next_endpoint();
+    if (refcount_.empty()) {
+        refcount_ = std::move(record);
+        current_start_ = codepoint;
+        // 检查 refcount_ 是否出现负计数.
+        assert(check());
+        return next();
     }
 
-    auto [endpoint, _] = merger_.next();
-    
-    // 确保每次都把 merger_ 重合的端点推出来，下一个 next() 得到得端点和上一个 next() 的最末尾的
-    // 端点不重合;
-    if (endpoint.is_start){
-
-        // refcount_ 为空, endpoint 是新区间的起点.
-        if (refcount_.empty()){
-            current_start_ = endpoint.codepoint;
-            assert(current_end_ == 0); // 确定未出现新区间终点
-            for (size_t state: endpoint.target_state_set) {
-                refcount_.emplace_back(std::make_pair(state, 1));
-            }
-
-            // 处理所有和 endpoint 重合的端点.
-            while (merger_.get_next().first.codepoint == endpoint.codepoint){
-                auto [e, __] = merger_.next();
-                insert_refcount(refresh_refcount(e.target_state_set, true));
-            }
-            // 新区间终点未出现, 继续看下一个端点.
-            return next();
-        }
-        // refcount 不为空, endpoint 可能是新区间的终点, 是下一个区间的起点;
-        // 具体情况看 refcount_ 刷新情况.
-        else{ // !refcount_.empty()
-            assert(current_end_ == 0); // 确定未出现新区间终点
-            auto insert_record = refresh_refcount(endpoint.target_state_set, true);
-
-            // 未产生新的计数, 跳过目前端点，继续看下一个端点.
-            if (insert_record.empty()){
-                return next();
-            }
-
-            // 产生新的计数, 出现新的区间.
-            current_end_ = endpoint.codepoint;
-            auto new_interval = push_subset_interval();
-            current_start_ = endpoint.codepoint;
-            current_end_ = 0;
-            insert_refcount(insert_record);
-
-            // 处理所有和 endpoint 重合的端点.
-            while (merger_.get_next().first.codepoint == endpoint.codepoint){
-                auto [e, __] = merger_.next();
-                insert_refcount(refresh_refcount(e.target_state_set, true));
-            }
-            if (merger_buffer(new_interval)){
-                return next();
-            }
-            else{
-                auto result = std::move(buffer_);
-                buffer_ = std::move(new_interval);
-                return result;
-            }
-        }
-    }
-    else{ // !endpoint.is_start
-        assert(!refcount_.empty());
-        assert(current_end_ == 0);
-        refresh_refcount(endpoint.target_state_set, false);
-        // 处理端点类型为终点的重合端点.
-        while (
-            merger_.more() &&
-            !merger_.get_next().first.is_start && 
-            merger_.get_next().first.codepoint == endpoint.codepoint
-        ){
-            auto [e, __] = merger_.next();
-            refresh_refcount(e.target_state_set, false);
-        }
-
-        // 如果 refcount_ 出现计数为 0 的元素, 那就意味着出现新区间;
-        // 相反则未出现新区间, 跳过当前端点, 继续看下一个端点.
-        if (check_zero_refcount()){
-            current_end_ = endpoint.codepoint;
-            auto new_interval = push_subset_interval();
+    auto insert_record = refresh_refcount(record);
+    if (insert_record.empty()) {
+        if (check_zero_refcount()) {
+            current_end_ = codepoint;
+            auto result = push_subset_interval();
+            current_start_ = codepoint;
             clear_zero_refcount();
-            current_start_ = endpoint.codepoint;
-            current_end_ = 0;
-            // 处理端点类型为起点的重合端点;
-            // 先前已经处理完所有端点类型为终点的重合端点, 所以后续出现的所有重合端点的类型都是起点.
-            while (
-                merger_.more() &&
-                merger_.get_next().first.codepoint == endpoint.codepoint &&
-                merger_.get_next().first.is_start == false
-            ){
-                auto [e, __] = merger_.next();
-                insert_refcount(refresh_refcount(e.target_state_set, false));
-            }
-            if (merger_buffer(new_interval)){
-                return next();
-            }
-            auto result = std::move(buffer_);
-            buffer_ = std::move(new_interval);
             return result;
         }
-        else{ // !check_zero_refcount()
-            return next();
-        }
+        return next();
+    }
+    else {
+        current_end_ = codepoint;
+        auto result = push_subset_interval();
+        current_start_ = codepoint;
+        insert_refcount(insert_record);
+        clear_zero_refcount();
+        return result;
+    }
+};
 
+
+std::pair<uint32_t, std::vector<std::pair<size_t, int>>> SubsetIntervalMergerCursor::next_endpoint() {
+    assert(merger_.more());
+
+    std::vector<std::pair<size_t, int>> record;
+    auto [endpoint, _] = merger_.next();
+    int count = (endpoint.is_start) ? 1 : -1;
+    for (size_t state : endpoint.target_state_set) record.emplace_back(std::make_pair(state, count));
+
+    // 处理重合端点
+    while (merger_.more() && merger_.get_next().first.codepoint == endpoint.codepoint) {
+        auto [e, __] = merger_.next();
+        count = (e.is_start) ? 1 : -1;
+        for (size_t state : e.target_state_set) {
+            // 线性扫描更新计数.
+            auto it = record.begin();
+            while (true) {
+                if (it == record.end()) {
+                    record.emplace_back(std::make_pair(state, count));
+                    break;
+                }
+                if (it->first == state) {it->second += count; break;}
+                ++it;
+            }
+        }
     }
 
-    
+    // 清除计数为零的记录.
+    auto it = record.begin();
+    auto erase_p = record.end();
+    while (it != record.end()) {
+        if (it->second == 0) {
+            erase_p = it;
+            ++it;
+            while (it != record.end()) {
+                if (it->second != 0) {std::swap(*it, *erase_p); ++erase_p;}
+                ++it; 
+            }
+            break;
+        }
+        ++it;
+    }
+    record.erase(erase_p, record.end());
+
+    // record 内元素按照 state 数值大小排序.
+    std::sort(record.begin(), record.end(), [](std::pair<size_t, int>& first, std::pair<size_t, int>& second) -> bool {
+        return first .first <= second.first;
+    });
+    return {endpoint.codepoint, record};
 };
 
 
@@ -129,72 +104,36 @@ SubsetInterval SubsetIntervalMergerCursor::push_subset_interval() const {
 }
 
 
-bool SubsetIntervalMergerCursor::merger_buffer(SubsetInterval &other){
-    
-    // 判断是否首尾相接
-    if (buffer_.end == other.start){
-        // 判断目标状态集是否相等
-        if (buffer_.target_state_set == other.target_state_set){
-            buffer_.end = other.end;
-            return true;
-        }
-    }
-    return false;
-}
-
-
-std::vector<std::pair<size_t, size_t>> SubsetIntervalMergerCursor::refresh_refcount(
-    const std::vector<size_t> &state_set, bool is_start
+std::vector<std::tuple<size_t, size_t, int>> SubsetIntervalMergerCursor::refresh_refcount(
+    const std::vector<std::pair<size_t, int>>& record
 ){
-    if (is_start){
-        // i 是 state_set 的索引, j 是 refcount_ 的索引
-        int i = 0, j = 0;
-        // 记录需要插入元素和需要插入 refcount_ 位置的索引;
-        // pair 的第一个元素为 需要插入的元素, 第二个元素为需要插入 refcount_ 位置的索引;
-        // 需要插入的元素后续插入的位置在记录的 refcount 的插入位置的前面;
-        std::vector<std::pair<size_t, size_t>> insert_record;
-        while (i < state_set.size() && j < refcount_.size()){
-            if (state_set[i] < refcount_[j].first){
-                insert_record.emplace_back(std::make_pair(state_set[i], j));
-                ++i;
-            }
-            else if (state_set[i] > refcount_[j].first){
-                ++j;
-            }
-            else{ // state_set[i] == refcount_[j].first
-                ++refcount_[j].second;
-                ++i, ++j;
-            }
+    // i 是 record 的索引, j 是 refcount_ 的索引
+    int i = 0, j = 0;
+    // 记录需要插入元素和需要插入 refcount_ 位置的索引;
+    // pair 的第一个元素为 需要插入的元素, 第二个元素为需要插入 refcount_ 位置的索引, 第三个元素为需要插入的计数值;
+    // 需要插入的元素后续插入的位置在记录的 refcount 的插入位置的前面;
+    std::vector<std::tuple<size_t, size_t, int>> insert_record;
+    while (i < record.size() && j < refcount_.size()){
+        if (record[i].first < refcount_[j].first){
+            insert_record.emplace_back(std::make_tuple(record[i].first, j, record[i].second));
+            ++i;
         }
-        for (; i < state_set.size(); ++i){
-            insert_record.emplace_back(std::make_pair(state_set[i], refcount_.size()));
+        else if (record[i].first > refcount_[j].first){
+            ++j;
         }
-        return insert_record;
+        else{ // record[i].first == refcount_[j].first
+            refcount_[j].second += record[i].second;
+            ++i, ++j;
+        }
     }
-    else{ // !is_start
-        auto it1 = state_set.begin();
-        auto it2 = refcount_.begin();
-        while (it1 != state_set.end() && it2 != refcount_.end()){
-            if (*it1 == it2->first){
-                --it2->second;
-                assert(it2->second >= 0);
-                ++it1, ++it2;
-            }
-            else if (*it1 > it2->first){
-                ++it2;
-            }
-            else{
-                // 正常来说不可能出现 state_set 内的元素在 refcount_ 内没有计数;
-                assert(false);
-            }
-        }
-        assert(it1 == state_set.end() || it2 == refcount_.end());
-        return {};
+    for (; i < record.size(); ++i){
+        insert_record.emplace_back(std::make_tuple(record[i].first, refcount_.size(), record[i].second));
     }
+    return insert_record;
 };
 
 
-void SubsetIntervalMergerCursor::insert_refcount(const std::vector<std::pair<size_t, size_t>> &insert_record){
+void SubsetIntervalMergerCursor::insert_refcount(const std::vector<std::tuple<size_t, size_t, int>>& insert_record){
     auto l_idx = refcount_.size()-1;
     // 记录 refcount_ 原来的大小 
     auto original_size = refcount_.size();
@@ -203,19 +142,21 @@ void SubsetIntervalMergerCursor::insert_refcount(const std::vector<std::pair<siz
     auto r_idx = refcount_.size() - 1;
 
     // 插入点最末尾的情况.
-    while (n >= 0 && insert_record[n].second == original_size){
-        refcount_[r_idx] = std::make_pair(insert_record[n].first, 1);
+    while (n >= 0 && std::get<1>(insert_record[n]) == original_size){
+        assert(std::get<2>(insert_record[n]) > 0 && "确保需要插入的计数值大于 0");
+        refcount_[r_idx] = std::make_pair(std::get<0>(insert_record[n]), std::get<2>(insert_record[n]));
         --r_idx;
         --n;
         assert(r_idx >= 0);
     }
 
     while (l_idx >= 0 && n >= 0){
-        if (l_idx == insert_record[n].second){
+        if (l_idx == std::get<1>(insert_record[n])){
             refcount_[r_idx] = refcount_[l_idx];
             --r_idx, --l_idx;
-            while (n >= 0 && l_idx == insert_record[n].second-1){
-                refcount_[r_idx] = std::make_pair(insert_record[n].first, 1);
+            while (n >= 0 && l_idx == std::get<1>(insert_record[n])-1){
+                assert(std::get<2>(insert_record[n]) > 0 && "确保需要插入的计数值大于 0");
+                refcount_[r_idx] = std::make_pair(std::get<0>(insert_record[n]), std::get<2>(insert_record[n]));
                 --r_idx, --n;
             }
         }
