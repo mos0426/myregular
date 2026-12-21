@@ -13,6 +13,7 @@ template<typename T>
 class MergerCursor;
 
 using SubsetIntervalMergerCursor = MergerCursor<SubsetIntervalCursorMerger>;
+using DFAIntervalMergerCursor = MergerCursor<DFAIntervalCursorMerger>;
 
 
 template<typename T>
@@ -127,16 +128,16 @@ private:
     // 可以处理 merger_ 推出的多个重合端点情况, 把多个重合的端点的计数合并;
     // 状态计数结果按照 state 数值大小正序排序.
     std::pair<uint32_t, std::vector<std::pair<size_t, int>>> next_endpoint(SubsetIntervalCursorMerger& merger) {
-        assert(merger_.more());
+        assert(merger.more());
 
         std::vector<std::pair<size_t, int>> record;
-        auto [endpoint, _] = merger_.next();
+        auto [endpoint, _] = merger.next();
         int count = (endpoint.is_start) ? 1 : -1;
         for (size_t state : endpoint.target_state_set) record.emplace_back(std::make_pair(state, count));
 
         // 处理重合端点
-        while (merger_.more() && merger_.get_next().first.codepoint == endpoint.codepoint) {
-            auto [e, __] = merger_.next();
+        while (merger.more() && merger.get_next().first.codepoint == endpoint.codepoint) {
+            auto [e, __] = merger.next();
             count = (e.is_start) ? 1 : -1;
             for (size_t state : e.target_state_set) {
                 // 线性扫描更新计数.
@@ -175,6 +176,54 @@ private:
         });
         return {endpoint.codepoint, record};
     };
+
+    std::pair<uint32_t, std::vector<std::pair<size_t, int>>> next_endpoint(DFAIntervalCursorMerger& merger) {
+        assert(merger.more());
+
+        std::vector<std::pair<size_t, int>> record;
+        auto [endpoint, _] = merger.next();
+        record.emplace_back(std::make_pair(endpoint.target_state, (endpoint.is_start) ? 1 : -1));
+
+        // 处理重合端点
+        while (merger.more() && merger.get_next().first.codepoint == endpoint.codepoint) {
+            auto [e, __] = merger.next();
+            // 线性扫描更新计数.
+            auto it = record.begin();
+            int count = (e.is_start) ? 1 : -1;
+            while (true) {
+                if (it == record.end()) {
+                    record.emplace_back(std::make_pair(e.target_state, count));
+                    break;
+                }
+                if (it->first == e.target_state) {it->second += count; break;};
+                ++it;
+            }
+        }
+
+        // 消除计数为零的记录.
+        auto it = record.begin();
+        auto erase_p = record.end();
+        while (it != record.end()) {
+            if (it->second == 0) {
+                erase_p = it;
+                ++it;
+                while (it != record.end()) {
+                    if (it->second != 0) {std::swap(*it, *erase_p); ++erase_p;}
+                    ++it;
+                }
+                break;
+            }
+            ++it;
+        }
+        record.erase(erase_p, record.end());
+
+        // record 内元素按照 state 数值大小排序.
+        std::sort(record.begin(), record.end(), [](std::pair<size_t, int>& first, std::pair<size_t, int>& second) -> bool {
+            return first .first <= second.first;
+        });
+        return {endpoint.codepoint, record};
+    };
+
 
     void insert_refcount(const std::vector<std::tuple<size_t, size_t, int>> &insert_record) {
         auto l_idx = refcount_.size()-1;
