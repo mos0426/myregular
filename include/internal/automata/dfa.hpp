@@ -10,10 +10,10 @@ class NFA;
 
 class DFA{
     // 确定有穷状态机 (DFA)
-    // 初始状态为 '1'
+    // 初始状态默认为 '1'
     // "死" 状态为 '0', 即不可转移到任意其他状态，且不为最终状态
 public:
-    DFA(): current_state_(1){transition_table_.emplace_back(), transition_table_.emplace_back();};
+    DFA(): initial_state_(1), current_state_(1){transition_table_.emplace_back(), transition_table_.emplace_back();};
     ~DFA() = default;
 
     //根据给出的状态集合和输入码点，计算 DFA 的下一状态
@@ -25,10 +25,10 @@ public:
     };
 
     // 重置 DFA, current_state_ 重置回初始状态
-    void reset(){current_state_ = 1;};
+    void reset(){current_state_ = initial_state_;};
 
     // 检查目前状态是否到达最终状态
-    bool check() const {
+    inline bool check() const {
         auto it = final_state_set_.begin();
         while (it != final_state_set_.end()){
             if (*it < current_state_) ++it;
@@ -53,15 +53,16 @@ public:
 private:
     // 状态转移表，索引为当前状态，值记录了该状态的所有转移条件和目标状态
     std::vector<DFAIntervalSet> transition_table_;
+    size_t initial_state_;
     size_t current_state_;
     std::vector<size_t> final_state_set_;
 
-    size_t new_state(){
+    inline size_t new_state(){
         transition_table_.emplace_back();
         return transition_table_.size()-1;
     };
 
-    void add_final_state(size_t state){
+    inline void add_final_state(size_t state){
         auto it = final_state_set_.begin();
 
         while (it != final_state_set_.end()){

@@ -239,5 +239,6 @@ DFA nfa_to_dfa(const NFA &nfa, bool minimize){
         }
         pending.pop();
     }
-    return dfa;
+    if (minimize) return minimize_dfa(dfa);
+    else return dfa;
 }

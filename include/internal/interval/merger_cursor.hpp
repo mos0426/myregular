@@ -25,11 +25,12 @@ public:
     MergerCursor(T &merger):
     merger_(merger), refcount_({}), current_end_(0)
     {
-        assert(merger.more());
-        auto [codepoint, record] = next_endpoint(merger_);
-        refcount_ =std::move(record);
-        current_start_ = codepoint;
-        assert(check() && "初始 refcount_ 不能出现负计数");
+        if (merger_.more()) {
+            auto [codepoint, record] = next_endpoint(merger_);
+            refcount_ = std::move(record);
+            current_start_ = codepoint;
+            assert(check() && "初始 refcount_ 不能出现负计数");
+        }
     };
 
     // 由 merger_ 获取正序的端点流，处理端点流并更新 refcount_, 根据 refcount_ 的更新情况判断是否出现新区间
@@ -226,12 +227,12 @@ private:
 
 
     void insert_refcount(const std::vector<std::tuple<size_t, size_t, int>> &insert_record) {
-        auto l_idx = refcount_.size()-1;
+        int l_idx = static_cast<int>(refcount_.size()) - 1;
         // 记录 refcount_ 原来的大小 
-        auto original_size = refcount_.size();
+        int original_size = static_cast<int>(refcount_.size());
         refcount_.resize(refcount_.size() + insert_record.size());
-        int n = insert_record.size() - 1;
-        auto r_idx = refcount_.size() - 1;
+        int n = static_cast<int>(insert_record.size()) - 1;
+        int r_idx = static_cast<int>(refcount_.size()) - 1;
 
         // 插入点最末尾的情况.
         while (n >= 0 && std::get<1>(insert_record[n]) == original_size){

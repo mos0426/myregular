@@ -13,9 +13,12 @@ TEST(CompileTest, Concatenation){
         std::string a_str = "123456789";
         for (auto c: a_str) nfa.consume(c);
         ASSERT_TRUE(nfa.check());
-        auto dfa = nfa_to_dfa(nfa);
+        auto dfa = nfa_to_dfa(nfa, false);
         for (auto c: a_str) dfa.consume(c);
         ASSERT_TRUE(dfa.check());
+        auto minimization_dfa = minimize_dfa(dfa);
+        for (auto c : a_str) minimization_dfa.consume(c);
+        ASSERT_TRUE(minimization_dfa.check());
     }
 
 }
@@ -26,14 +29,17 @@ TEST(CompileTest, Plus){
     std::string_view sv = expression;
     auto ast = parse(sv);
     auto nfa = compile_to_nfa(*ast.get());
-    auto dfa = nfa_to_dfa(nfa);
+    auto dfa = nfa_to_dfa(nfa, false);
+    auto minimization_dfa = minimize_dfa(dfa);
     std::string a_str = "aa";
 
     for (auto c: a_str){
         nfa.consume(c);
         dfa.consume(c);
+        minimization_dfa.consume(c);
     }
     ASSERT_TRUE(nfa.check());
+    ASSERT_TRUE(dfa.check());
     ASSERT_TRUE(dfa.check());
     nfa.reset();
     std::string a_str2 = "";
@@ -47,32 +53,41 @@ TEST(CompileTest, Star){
     std::string_view sv = expression;
     auto ast = parse(sv);
     auto nfa = compile_to_nfa(*ast.get());
-    auto dfa = nfa_to_dfa(nfa);
+    auto dfa = nfa_to_dfa(nfa, false);
+    auto minimization_dfa = minimize_dfa(dfa);
     std::string a_str = "aa";
     for (auto c: a_str){
         nfa.consume(c);
         dfa.consume(c);
+        minimization_dfa.consume(c);
     }
     ASSERT_TRUE(nfa.check());
     ASSERT_TRUE(dfa.check());
+    ASSERT_TRUE(minimization_dfa.check());
     nfa.reset();
     dfa.reset();
+    minimization_dfa.reset();
     std::string a_str2 = "";
     for (auto c: a_str2){
         nfa.consume(c);
         dfa.consume(c);
+        minimization_dfa.consume(c);
     }
     ASSERT_TRUE(nfa.check());
     ASSERT_TRUE(dfa.check());
+    ASSERT_TRUE(minimization_dfa.check());
     nfa.reset();
     dfa.reset();
+    minimization_dfa.reset();
     std::string a_str3 = "aab";
     for (auto c: a_str3){
         nfa.consume(c);
         dfa.consume(c);
+        minimization_dfa.consume(c);
     } 
     ASSERT_FALSE(nfa.check());
     ASSERT_FALSE(dfa.check());
+    ASSERT_FALSE(minimization_dfa.check());
 }
 
 
@@ -81,14 +96,17 @@ TEST(CompileTest, Union){
     std::string_view sv = expression;
     auto ast = parse(sv);
     auto nfa = compile_to_nfa(*ast.get());
-    auto dfa = nfa_to_dfa(nfa);
+    auto dfa = nfa_to_dfa(nfa, false);
+    auto minimization_dfa = minimize_dfa(dfa);
     std::string a_str = "5";
     for (auto c: a_str){
         nfa.consume(c);
         dfa.consume(c);
+        minimization_dfa.consume(c);
     } 
     ASSERT_TRUE(nfa.check());
     ASSERT_TRUE(dfa.check());
+    ASSERT_TRUE(minimization_dfa.check());
 }
 
 
@@ -98,15 +116,19 @@ TEST(CompileTest, CharClass){
         std::string_view sv = expression;
         auto ast = parse(sv);
         auto nfa = compile_to_nfa(*ast.get());
-        auto dfa = nfa_to_dfa(nfa);
+        auto dfa = nfa_to_dfa(nfa, false);
+        auto minimization_dfa = minimize_dfa(dfa);
         std::string a_str = "0123456789";
         for (auto c: a_str) {
             nfa.consume(c);
             dfa.consume(c);
+            minimization_dfa.consume(c);
             ASSERT_TRUE(nfa.check());
             ASSERT_TRUE(dfa.check());
+            ASSERT_TRUE(minimization_dfa.check());
             nfa.reset();
             dfa.reset();
+            minimization_dfa.reset();
         }
     }
 
@@ -115,19 +137,24 @@ TEST(CompileTest, CharClass){
         std::string_view sv = expression;
         auto ast = parse(sv);
         auto nfa = compile_to_nfa(*ast.get());
-        auto dfa = nfa_to_dfa(nfa);
+        auto dfa = nfa_to_dfa(nfa, false);
+        auto minimization_dfa = minimize_dfa(dfa);
         std::string a_str = "h";
         for (auto c: a_str){
             nfa.consume(c);
             dfa.consume(c);
+            minimization_dfa.consume(c);
         } 
         ASSERT_TRUE(nfa.check());
         ASSERT_TRUE(dfa.check());
+        ASSERT_TRUE(minimization_dfa.check());
         nfa.reset();
         dfa.reset();
-        nfa.consume('-'), dfa.consume('-');
+        minimization_dfa.reset();
+        nfa.consume('-'), dfa.consume('-'), minimization_dfa.consume('-');
         ASSERT_FALSE(nfa.check());
         ASSERT_FALSE(dfa.check());
+        ASSERT_FALSE(minimization_dfa.check());
     }
 
     {
@@ -135,10 +162,12 @@ TEST(CompileTest, CharClass){
         std::string_view sv = expression;
         auto ast = parse(sv);
         auto nfa = compile_to_nfa(*ast.get());
-        auto dfa = nfa_to_dfa(nfa);
-        nfa.consume('-'), dfa.consume('-');
+        auto dfa = nfa_to_dfa(nfa, false);
+        auto minimization_dfa = minimize_dfa(dfa);
+        nfa.consume('-'), dfa.consume('-'), minimization_dfa.consume('-');
         ASSERT_TRUE(nfa.check());
         ASSERT_TRUE(dfa.check());
+        ASSERT_TRUE(minimization_dfa.check());
     }
 
     {
@@ -146,11 +175,14 @@ TEST(CompileTest, CharClass){
         std::string_view sv = expression;
         auto ast = parse(sv);
         auto nfa = compile_to_nfa(*ast.get());
-        auto dfa = nfa_to_dfa(nfa);
+        auto dfa = nfa_to_dfa(nfa, false);
+        auto minimization_dfa = minimize_dfa(dfa);
         nfa.consume('中');
         dfa.consume('文');
+        minimization_dfa.consume('字');
         ASSERT_TRUE(nfa.check());
         ASSERT_TRUE(dfa.check());
+        ASSERT_TRUE(minimization_dfa.check());
     }
 }
 
@@ -161,22 +193,27 @@ TEST(CompileTest, Repetition){
         std::string_view sv = expression;
         auto ast = parse(sv);
         auto nfa = compile_to_nfa(*ast.get());
-        auto dfa = nfa_to_dfa(nfa);
+        auto dfa = nfa_to_dfa(nfa, false);
+        auto minimization_dfa = minimize_dfa(dfa);
         std::string a_str = "123123123";
         for (auto c: a_str){
             nfa.consume(c);
             dfa.consume(c);
-        }  
+            minimization_dfa.consume(c);
+        } 
         ASSERT_TRUE(nfa.check());
         ASSERT_TRUE(dfa.check());
-        nfa.reset(), dfa.reset();
+        ASSERT_TRUE(minimization_dfa.check());
+        nfa.reset(), dfa.reset(), minimization_dfa.reset();
         a_str = "123123";
         for (auto c: a_str){
             nfa.consume(c);
             dfa.consume(c);
+            minimization_dfa.consume(c);
         } 
         ASSERT_FALSE(nfa.check());
         ASSERT_FALSE(dfa.check());
+        ASSERT_FALSE(minimization_dfa.check());
     }
 
     {
@@ -184,22 +221,27 @@ TEST(CompileTest, Repetition){
         std::string_view sv = expression;
         auto ast = parse(sv);
         auto nfa = compile_to_nfa(*ast.get());
-        auto dfa = nfa_to_dfa(nfa);
+        auto dfa = nfa_to_dfa(nfa, false);
+        auto minimization_dfa = minimize_dfa(dfa);
         std::string a_str = "123123123";
         for (auto c: a_str){
             nfa.consume(c);
             dfa.consume(c);
+            minimization_dfa.consume(c);
         }  
         ASSERT_TRUE(nfa.check());
         ASSERT_TRUE(dfa.check());
-        nfa.reset(), dfa.reset();
+        ASSERT_TRUE(minimization_dfa.check());
+        nfa.reset(), dfa.reset(), minimization_dfa.reset();
         a_str = "123123";
         for (auto c: a_str){
             nfa.consume(c);
             dfa.consume(c);
+            minimization_dfa.consume(c);
         } 
         ASSERT_TRUE(nfa.check());
         ASSERT_TRUE(dfa.check());
+        ASSERT_TRUE(minimization_dfa.check());
     }
 
 }
